@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# 비밀 키 (절대 커밋하지 않는다)
+env.json
+
+# Firebase 배포 임시 폴더
+.firebase/

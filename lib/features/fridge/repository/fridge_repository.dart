@@ -14,6 +14,10 @@ abstract interface class FridgeRepository {
   /// Stores every ingredient in [items].
   Future<void> addAll(Iterable<Ingredient> items);
 
+  /// Saves the changed fields of a stored [item], such as its storage method
+  /// and days left.
+  Future<void> update(Ingredient item);
+
   /// Removes [item] from the store.
   Future<void> remove(Ingredient item);
 }

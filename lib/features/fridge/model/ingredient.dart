@@ -1,4 +1,5 @@
 import 'food_category.dart';
+import 'storage.dart';
 
 class Ingredient {
   Ingredient({
@@ -6,7 +7,7 @@ class Ingredient {
     required this.quantity,
     required this.unit,
     required this.expiryDays,
-    this.storage = '냉장',
+    this.storage = Storage.refrigerated,
     this.category = FoodCategory.etc,
   });
 
@@ -15,8 +16,8 @@ class Ingredient {
 
   final String name;
 
-  /// 보관 방식: 냉장 / 냉동 / 실온
-  final String storage;
+  /// 보관 방식: [Storage.all] 중 하나. 사용자가 고칠 수 있다.
+  String storage;
 
   /// 분류: [FoodCategory.all] 중 하나
   final String category;
@@ -24,7 +25,7 @@ class Ingredient {
   final String unit;
 
   /// 등록일 기준 남은 유통기한(일)
-  final int expiryDays;
+  int expiryDays;
 
   /// 카드에 보여줄 이모지 (분류별로 통일)
   String get emoji => FoodCategory.emojiOf(category);
@@ -39,6 +40,7 @@ class Ingredient {
       quantity: qty < 1 ? 1 : qty,
       unit: (json['unit'] ?? '개').toString().trim(),
       expiryDays: toInt(json['expiry_days'], 7),
+      storage: Storage.normalize(json['storage']?.toString()),
       category: FoodCategory.normalize(json['category']?.toString()),
     );
   }

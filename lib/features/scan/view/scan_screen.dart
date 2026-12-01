@@ -14,20 +14,11 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
-  static const _sample = '''
-이마트 영수증
-서울우유 1L        2,800
-대파 1단           1,990
-삼겹살 600g        14,900
-두부 300g          1,500
-시금치             2,500
-계란 30구          7,900
-쇼핑백             100
-합계               31,690
-''';
+  /// Gemini로 보낼 수 있는 사진 크기의 상한(요청 한도 안쪽).
+  static const _maxPhotoBytes = 12 * 1024 * 1024;
 
   final _picker = ImagePicker();
-  final _controller = TextEditingController(text: _sample);
+  final _controller = TextEditingController();
   ReceiptImage? _image;
 
   @override
@@ -46,6 +37,10 @@ class _ScanScreenState extends State<ScanScreen> {
       if (file == null) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
+      if (bytes.length > _maxPhotoBytes) {
+        _showMessage('사진이 너무 커요. 더 작은 사진을 골라 주세요.');
+        return;
+      }
       setState(() {
         _image = ReceiptImage(
           bytes: bytes,
@@ -53,10 +48,16 @@ class _ScanScreenState extends State<ScanScreen> {
         );
       });
     } on Exception catch (error) {
+      debugPrint('사진 가져오기 실패: $error');
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('사진을 가져오지 못했어요: $error')));
+      _showMessage('사진을 가져오지 못했어요. 카메라와 사진 접근 권한을 확인해 주세요.');
     }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   static String _mimeTypeOf(String fileName) {
@@ -168,15 +169,22 @@ class _ScanScreenState extends State<ScanScreen> {
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
                         labelText: '영수증 텍스트',
+                        hintText: '영수증에 적힌 글자를 붙여 넣거나 입력해 주세요',
                       ),
                     ),
                     const SizedBox(height: 12),
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: scheme.primary,
+                    // 글자가 있을 때만 분석 버튼이 눌리도록 입력을 지켜본다.
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _controller,
+                      builder: (context, value, _) => OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: scheme.primary,
+                        ),
+                        onPressed: value.text.trim().isEmpty
+                            ? null
+                            : _analyzeText,
+                        child: const Text('글자로 분석하기'),
                       ),
-                      onPressed: _analyzeText,
-                      child: const Text('글자로 분석하기'),
                     ),
                   ],
                 ),

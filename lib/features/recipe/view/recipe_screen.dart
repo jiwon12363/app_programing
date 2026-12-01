@@ -5,26 +5,8 @@ import '../../../core/widgets/food_background.dart';
 import '../../fridge/model/ingredient.dart';
 import '../../fridge/viewmodel/fridge_viewmodel.dart';
 import '../../main/viewmodel/main_viewmodel.dart';
-
-/// 추천 레시피 샘플 데이터.
-/// TODO: Gemini 연동 시 냉장고 재료 기반 AI 추천 결과로 교체
-class _Recipe {
-  const _Recipe(this.title, this.emoji, this.time, this.level, this.needs);
-
-  final String title;
-  final String emoji;
-  final String time;
-  final String level;
-  final List<String> needs;
-}
-
-const _recipes = <_Recipe>[
-  _Recipe('닭볶음탕', '🍲', '25분', '보통', ['닭고기', '감자', '당근', '양파']),
-  _Recipe('김치볶음밥', '🍚', '15분', '쉬움', ['김치', '밥', '양파', '달걀']),
-  _Recipe('감자 크림수프', '🥣', '20분', '쉬움', ['감자', '우유', '양파']),
-  _Recipe('돼지고기 김치찌개', '🍜', '30분', '보통', ['돼지고기', '김치', '두부']),
-  _Recipe('아보카도 당근 샐러드', '🥗', '10분', '쉬움', ['아보카도', '당근']),
-];
+import '../model/recipe.dart';
+import '../viewmodel/recipe_viewmodel.dart';
 
 class RecipeScreen extends StatelessWidget {
   const RecipeScreen({super.key});
@@ -34,24 +16,12 @@ class RecipeScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final fridge = context.watch<FridgeViewModel>();
+    final recipeVm = context.watch<RecipeViewModel>();
     final items = fridge.items;
     final picked = fridge.selectedItems;
     final have = items.map((e) => e.name).toList();
-    final pickedNames = picked.map((e) => e.name).toList();
-    bool matches(String need, List<String> names) =>
-        names.any((h) => h.contains(need) || need.contains(h));
-    bool owns(String need) => matches(need, have);
-
-    // 고른 재료가 많이 들어간 순, 같으면 보유 재료가 많은 순으로 정렬
-    int pickedCount(_Recipe r) =>
-        r.needs.where((n) => matches(n, pickedNames)).length;
-    final sorted = [..._recipes]
-      ..sort((a, b) {
-        final byPicked = pickedCount(b).compareTo(pickedCount(a));
-        return byPicked != 0
-            ? byPicked
-            : b.needs.where(owns).length.compareTo(a.needs.where(owns).length);
-      });
+    bool owns(String need) =>
+        have.any((h) => h.contains(need) || need.contains(h));
     final urgent = items.where((e) => e.expiryDays <= 3).toList();
 
     return Scaffold(
@@ -112,26 +82,332 @@ class RecipeScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              _PickedIngredients(
-                picked: picked,
-                onRemove: fridge.toggleSelected,
-                onPick: () => context.read<MainViewModel>().changeTab(0),
+              // 냉장고 전체 재료로 자동으로 받아 오는 추천
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '🍽️ 오늘의 추천 메뉴',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '내 냉장고로 다시 추천받기',
+                    icon: const Icon(Icons.refresh),
+                    onPressed:
+                        items.isEmpty ||
+                            !recipeVm.canGenerate ||
+                            recipeVm.todayStatus == RecipeStatus.loading
+                        ? null
+                        : () => recipeVm.generateToday(items),
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
+              _AiRecipes(
+                status: items.isEmpty
+                    ? RecipeStatus.idle
+                    : recipeVm.todayStatus,
+                recipes: recipeVm.todayRecipes,
+                errorMessage: recipeVm.todayErrorMessage,
+                loadingText: '내 냉장고 재료로 메뉴를 고르고 있어요...',
+                idleText: !recipeVm.canGenerate
+                    ? 'AI 키가 없어요. 내 냉장고 화면 위쪽 키 버튼(🔑)에서 입력해 주세요.'
+                    : '냉장고에 재료를 넣으면 오늘의 추천 메뉴가 나와요.',
+                owns: owns,
+                onRetry: () => recipeVm.generateToday(items),
+              ),
+              const SizedBox(height: 24),
               Text(
-                '내 냉장고로 만들 수 있는 요리',
+                '🥕 재료를 골라서 만들기',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 12),
-              for (final r in sorted) ...[
-                _RecipeTile(recipe: r, owns: owns),
-                const SizedBox(height: 12),
-              ],
+              _PickedIngredients(
+                picked: picked,
+                onRemove: fridge.toggleSelected,
+                onPick: () => context.read<MainViewModel>().changeTab(0),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed:
+                    items.isEmpty || recipeVm.status == RecipeStatus.loading
+                    ? null
+                    : () =>
+                          recipeVm.generate(picked.isNotEmpty ? picked : items),
+                icon: const Icon(Icons.auto_awesome),
+                label: Text(
+                  picked.isEmpty
+                      ? 'AI 레시피 만들기 (냉장고 전체)'
+                      : 'AI 레시피 만들기 (${picked.length}개 재료)',
+                ),
+              ),
+              const SizedBox(height: 16),
+              _AiRecipes(
+                status: recipeVm.status,
+                recipes: recipeVm.recipes,
+                errorMessage: recipeVm.errorMessage,
+                title: '✨ 고른 재료로 만든 레시피',
+                loadingText: 'AI가 레시피를 만들고 있어요...',
+                owns: owns,
+                onRetry: () =>
+                    recipeVm.generate(picked.isNotEmpty ? picked : items),
+              ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// AI가 만든 레시피 영역. 상태에 따라 로딩, 오류, 결과를 보여 준다.
+class _AiRecipes extends StatelessWidget {
+  const _AiRecipes({
+    required this.status,
+    required this.recipes,
+    required this.errorMessage,
+    required this.loadingText,
+    required this.owns,
+    required this.onRetry,
+    this.title,
+    this.idleText,
+  });
+
+  final RecipeStatus status;
+  final List<Recipe> recipes;
+  final String? errorMessage;
+
+  /// Heading above the result cards, or null for no heading.
+  final String? title;
+  final String loadingText;
+
+  /// Text shown before any request, or null to show nothing.
+  final String? idleText;
+  final bool Function(String) owns;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    switch (status) {
+      case RecipeStatus.idle:
+        final text = idleText;
+        return text == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(text, style: theme.textTheme.bodySmall),
+              );
+      case RecipeStatus.loading:
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(loadingText),
+                ],
+              ),
+            ),
+            for (var i = 0; i < 3; i++) ...[
+              const _SkeletonCard(),
+              const SizedBox(height: 12),
+            ],
+          ],
+        );
+      case RecipeStatus.failure:
+        return Card(
+          margin: EdgeInsets.zero,
+          color: scheme.errorContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                Text(
+                  errorMessage ?? '레시피를 만들지 못했어요.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onErrorContainer),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(onPressed: onRetry, child: const Text('다시 시도')),
+              ],
+            ),
+          ),
+        );
+      case RecipeStatus.success:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (title != null) ...[
+              Text(
+                title!,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            for (final r in recipes) ...[
+              _AiRecipeCard(recipe: r, owns: owns),
+              const SizedBox(height: 12),
+            ],
+          ],
+        );
+    }
+  }
+}
+
+/// 로딩 중에 보이는 회색 자리표시 카드.
+class _SkeletonCard extends StatelessWidget {
+  const _SkeletonCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.surfaceContainerHighest;
+    Widget bar(double width) => Container(
+      width: width,
+      height: 12,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(6),
+      ),
+    );
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [bar(140), const SizedBox(height: 10), bar(90)],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// AI가 만든 레시피 한 개. 누르면 조리 순서가 펼쳐진다.
+class _AiRecipeCard extends StatelessWidget {
+  const _AiRecipeCard({required this.recipe, required this.owns});
+
+  final Recipe recipe;
+  final bool Function(String) owns;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.all(14),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        leading: Container(
+          width: 56,
+          height: 56,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(
+              colors: [scheme.primaryContainer, scheme.tertiaryContainer],
+            ),
+          ),
+          child: Text(recipe.emoji, style: const TextStyle(fontSize: 30)),
+        ),
+        title: Text(
+          recipe.title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              Text(
+                '⏱ ${recipe.minutes}분 · ${recipe.difficulty}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final n in recipe.ingredients)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: owns(n)
+                        ? scheme.primaryContainer
+                        : scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(n, style: theme.textTheme.labelSmall),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < recipe.steps.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 11,
+                    backgroundColor: scheme.primary,
+                    child: Text(
+                      '${i + 1}',
+                      style: TextStyle(fontSize: 12, color: scheme.onPrimary),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(recipe.steps[i])),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -195,130 +471,6 @@ class _PickedIngredients extends StatelessWidget {
                     ),
                 ],
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecipeTile extends StatelessWidget {
-  const _RecipeTile({required this.recipe, required this.owns});
-
-  final _Recipe recipe;
-  final bool Function(String) owns;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final haveCount = recipe.needs.where(owns).length;
-    final ratio = haveCount / recipe.needs.length;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [scheme.primaryContainer, scheme.tertiaryContainer],
-                ),
-              ),
-              child: Text(recipe.emoji, style: const TextStyle(fontSize: 38)),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    recipe.title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(Icons.schedule, size: 14, color: scheme.primary),
-                      const SizedBox(width: 3),
-                      Text(recipe.time, style: theme.textTheme.bodySmall),
-                      const SizedBox(width: 10),
-                      Icon(
-                        Icons.local_fire_department_outlined,
-                        size: 14,
-                        color: scheme.primary,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(recipe.level, style: theme.textTheme.bodySmall),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      for (final n in recipe.needs)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: owns(n)
-                                ? scheme.primaryContainer
-                                : scheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            owns(n) ? '✓ $n' : n,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: owns(n)
-                                  ? scheme.onPrimaryContainer
-                                  : scheme.onSurfaceVariant,
-                              fontWeight: owns(n)
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: LinearProgressIndicator(
-                            value: ratio,
-                            minHeight: 6,
-                            backgroundColor: scheme.surfaceContainerHighest,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '재료 $haveCount/${recipe.needs.length}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ),

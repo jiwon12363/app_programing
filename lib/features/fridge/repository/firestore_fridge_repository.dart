@@ -64,6 +64,21 @@ class FirestoreFridgeRepository implements FridgeRepository {
   }
 
   @override
+  Future<void> update(Ingredient item) async {
+    final id = item.id;
+    if (id == null) {
+      return;
+    }
+    final expiryDate = _today().add(Duration(days: item.expiryDays));
+    await _collection.doc(id).update({
+      'storage': item.storage,
+      'quantity': item.quantity,
+      'unit': item.unit,
+      'expiry_date': Timestamp.fromDate(expiryDate),
+    });
+  }
+
+  @override
   Future<void> remove(Ingredient item) async {
     final id = item.id;
     if (id == null) {

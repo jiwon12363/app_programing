@@ -1,4 +1,5 @@
 import '../model/food_category.dart';
+import '../model/storage.dart';
 import '../model/ingredient.dart';
 import 'fridge_repository.dart';
 
@@ -19,7 +20,7 @@ class DummyFridgeRepository implements FridgeRepository {
       quantity: 4,
       unit: '개',
       expiryDays: 30,
-      storage: '실온',
+      storage: Storage.pantry,
       category: FoodCategory.vegetable,
     ),
     Ingredient(
@@ -34,7 +35,7 @@ class DummyFridgeRepository implements FridgeRepository {
       quantity: 600,
       unit: 'g',
       expiryDays: 5,
-      storage: '냉동',
+      storage: Storage.frozen,
       category: FoodCategory.meat,
     ),
     Ingredient(
@@ -49,7 +50,7 @@ class DummyFridgeRepository implements FridgeRepository {
       quantity: 2,
       unit: '개',
       expiryDays: 21,
-      storage: '실온',
+      storage: Storage.pantry,
       category: FoodCategory.fruit,
     ),
   ];
@@ -65,6 +66,11 @@ class DummyFridgeRepository implements FridgeRepository {
   @override
   Future<void> addAll(Iterable<Ingredient> items) async {
     _items.addAll(items);
+  }
+
+  @override
+  Future<void> update(Ingredient item) async {
+    // 같은 객체를 그대로 들고 있어서 따로 할 일이 없다.
   }
 
   @override

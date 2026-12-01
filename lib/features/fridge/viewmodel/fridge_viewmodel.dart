@@ -19,20 +19,38 @@ class FridgeViewModel extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool _isLoading = true;
 
+  /// Why the fridge could not be loaded, or null when loading worked.
+  String? get loadError => _loadError;
+  String? _loadError;
+
+  String? _saveError;
+
+  /// Returns the message of the last failed save once, then forgets it.
+  String? takeSaveError() {
+    final error = _saveError;
+    _saveError = null;
+    return error;
+  }
+
   /// Ingredients ordered by the fewest days left until expiry.
   List<Ingredient> get items => List.unmodifiable(_items);
 
   /// Loads the stored ingredients from the repository.
   Future<void> load() async {
     _isLoading = true;
+    _loadError = null;
     notifyListeners();
     try {
+      // 먼저 받아 온 뒤에 비우고 채운다. 불러오기가 겹쳐 실행돼도 재료가
+      // 중복되지 않는다.
+      final fetched = await _repository.fetchAll();
       _items
         ..clear()
-        ..addAll(await _repository.fetchAll());
+        ..addAll(fetched);
       _sortByExpiry();
     } on Exception catch (error) {
       debugPrint('냉장고 불러오기 실패: $error');
+      _loadError = '냉장고를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
     }
     _isLoading = false;
     notifyListeners();
@@ -50,6 +68,10 @@ class FridgeViewModel extends ChangeNotifier {
   void _save(Future<void> write) {
     write.catchError((Object error) {
       debugPrint('저장 실패: $error');
+      _saveError =
+          '서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. '
+          '(화면에는 보이지만 앱을 껐다 켜면 사라질 수 있어요)';
+      notifyListeners();
     });
   }
 
@@ -66,6 +88,22 @@ class FridgeViewModel extends ChangeNotifier {
     _sortByExpiry();
     notifyListeners();
     _save(_repository.addAll(added));
+  }
+
+  /// Changes the storage method and days left of a stored [item].
+  ///
+  /// The list is sorted again, since the days left decide the order.
+  void update(
+    Ingredient item, {
+    required String storage,
+    required int expiryDays,
+  }) {
+    item
+      ..storage = storage
+      ..expiryDays = expiryDays;
+    _sortByExpiry();
+    notifyListeners();
+    _save(_repository.update(item));
   }
 
   Ingredient removeAt(int index) {
